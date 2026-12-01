@@ -35,12 +35,11 @@ import _bootstrap  # pylint: disable=wrong-import-position
 
 _bootstrap.ensure_deps(__file__)
 from waterfall import parse_ms, render_waterfall  # pylint: disable=wrong-import-position
-from discovery_helpers import TOOL_RESPONSE_SPAN_TYPE, hydrate_spans, query_span_ids  # pylint: disable=wrong-import-position
+from discovery_helpers import (  # pylint: disable=wrong-import-position
+    SPAN_WINDOW, TOOL_RESPONSE_SPAN_TYPE, hydrate_spans, query_span_ids, trace_span_filter,
+)
 from formatting import humanize_duration  # pylint: disable=wrong-import-position
 
-
-# Look-back window for span queries, matching the 90-day retention the other scripts assume.
-SPAN_WINDOW = "now-90d"
 
 # Upper bound on spans fetched for one trace (paginated 500 at a time).
 MAX_TRACE_SPANS = 5000
@@ -75,10 +74,7 @@ def fetch_full_trace(trace_id: str) -> list[dict]:
     API errors propagate (RuntimeError); a trace longer than MAX_TRACE_SPANS is reported on
     stderr rather than silently truncated.
     """
-    # Escape single quotes in FQL filter value
-    safe_trace = trace_id.replace("'", "\\'")
-    filter_expr = f"(trace_id:'{safe_trace}'+start_time:>='{SPAN_WINDOW}')"
-    span_ids = query_span_ids(filter_expr, max_results=MAX_TRACE_SPANS, sort="start_time|asc")
+    span_ids = query_span_ids(trace_span_filter(trace_id), max_results=MAX_TRACE_SPANS, sort="start_time|asc")
     if len(span_ids) >= MAX_TRACE_SPANS:
         print(f"WARNING: trace has at least {MAX_TRACE_SPANS} spans; showing the first "
               f"{MAX_TRACE_SPANS}.", file=sys.stderr)

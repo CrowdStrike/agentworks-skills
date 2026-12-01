@@ -242,6 +242,16 @@ def trace_spans_for_inspect():
 
 
 class TestInspectInvocation:
+    def test_trace_query_preserves_the_filter_and_lookback(self, monkeypatch):
+        query = MagicMock(return_value=[])
+        monkeypatch.setattr(inspect_invocation, "query_span_ids", query)
+        assert inspect_invocation.fetch_full_trace("trace'1") == []
+        query.assert_called_once_with(
+            r"(trace_id:'trace\'1'+start_time:>='now-90d')",
+            max_results=inspect_invocation.MAX_TRACE_SPANS,
+            sort="start_time|asc",
+        )
+
     @pytest.fixture
     def inspect_api(self, monkeypatch):
         spans = trace_spans_for_inspect()
