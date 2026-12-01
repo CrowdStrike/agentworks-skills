@@ -291,7 +291,7 @@ class TestCompareVersions:
 class TestProbeSpanFilters:
     """probe_span_filters.py tries filter syntaxes against the live API and recommends one."""
 
-    SCRIPT_SYNTAX = "start_time:>='now-24h'"  # what discovery_helpers and every script send
+    SCRIPT_SYNTAX = "start_time:>='now-24h'"  # default for span discovery
 
     @pytest.fixture
     def probe(self, monkeypatch):
@@ -309,7 +309,7 @@ class TestProbeSpanFilters:
         client.queries_spans_v1.side_effect = query
 
     def test_it_probes_the_syntax_the_scripts_actually_use(self, probe, run_main):
-        """Regression: the probe never tried the single-quoted form every script sends, so it
+        """Regression: the probe never tried the single-quoted discovery default, so it
         could recommend switching away from syntax that works."""
         module, client = probe
         self.accept_only(client, {""})
@@ -321,8 +321,8 @@ class TestProbeSpanFilters:
         module, client = probe
         self.accept_only(client, {"", self.SCRIPT_SYNTAX, "start_time:>=now-24h"})
         _, out, _ = run_main(module)
-        assert "The scripts already use a working syntax" in out
-        assert "Update scripts" not in out
+        assert "The span discovery default works" in out
+        assert "Try this syntax" not in out
 
     def test_when_only_another_syntax_works_it_recommends_that_one(self, probe, run_main):
         module, client = probe
@@ -345,30 +345,30 @@ class TestProbeSpanFilters:
     def test_trace_id_adds_trace_probes(self, probe, run_main):
         module, client = probe
         self.accept_only(client, {""})
-        run_main(module, "--trace-id", "abc123")
+        run_main(module, "--trace-id", "trace'1")
         tried = [c.kwargs["parameters"]["filter"] for c in client.queries_spans_v1.call_args_list]
-        assert "trace_id:'abc123'+start_time:>='now-24h'" in tried
+        assert r"(trace_id:'trace\'1'+start_time:>='now-90d')" in tried
 
     def test_a_working_time_filter_cannot_hide_a_failed_trace_filter(self, probe, run_main):
         module, client = probe
         self.accept_only(client, {"", self.SCRIPT_SYNTAX, 'trace_id:"abc123"'})
         _, out, _ = run_main(module, "--trace-id", "abc123")
         assert "No change is needed" not in out
-        assert "The scripts' trace-ID filter failed" in out
+        assert "The invocation inspector's trace-ID filter failed" in out
         assert "No time-bounded trace-ID filter worked" in out
         assert "Use this filter format" not in out
 
     def test_a_working_combined_filter_needs_no_change(self, probe, run_main):
         module, client = probe
-        combined = f"trace_id:'abc123'+{self.SCRIPT_SYNTAX}"
+        combined = "(trace_id:'abc123'+start_time:>='now-90d')"
         self.accept_only(client, {"", self.SCRIPT_SYNTAX, combined})
         _, out, _ = run_main(module, "--trace-id", "abc123")
-        assert f"The scripts already use a working syntax ({combined}). No change is needed." in out
-        assert "Update scripts" not in out
+        assert f"The invocation inspector's trace-ID filter works: {combined}. No change is needed." in out
+        assert "Try this syntax" not in out
 
     def test_trace_recommendation_uses_a_working_time_bounded_trace_filter(self, probe, run_main):
         module, client = probe
-        alternative = 'trace_id:"abc123"+start_time:>=now-24h'
+        alternative = 'trace_id:"abc123"+start_time:>=now-90d'
         self.accept_only(client, {"", self.SCRIPT_SYNTAX, alternative})
         _, out, _ = run_main(module, "--trace-id", "abc123")
         assert f"Use this filter format:\n  {alternative}" in out
