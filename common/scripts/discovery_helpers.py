@@ -18,6 +18,9 @@ from auth import call_native, get_spans_client, is_transient_error
 # Attempts per span batch (1 try + retries on transient errors).
 HYDRATE_ATTEMPTS = 3
 
+# Agent, knowledge-base, and knowledge-base-file queries require offset + limit <= 10,000.
+QUERY_RESULT_WINDOW = 10000
+
 
 def hydrate_spans(span_ids: list[str], batch_size: int = 50) -> list[dict]:
     """Hydrate span IDs into full entities with automatic batching.
@@ -68,8 +71,53 @@ def hydrate_spans(span_ids: list[str], batch_size: int = 50) -> list[dict]:
     return all_spans
 
 
+def fetch_all_ids(query_fn: Callable[..., dict], page_size: int = 100, **parameters: Any) -> list[str]:
+    """Return IDs from an agent or knowledge-base /queries endpoint, paging with offset.
+
+    Stops when the API's pagination total is reached. When the API reports no total, it keeps
+    going until a page comes back short, or adds no new IDs (a server that ignores offset).
+    Treating a missing total as zero would stop after the first page and silently truncate
+    the listing. These endpoints allow a 10,000-result window. At that boundary, return the
+    IDs already collected and warn on stderr unless the reported total proves they are complete.
+
+    Args:
+        query_fn: A FalconPy query method, e.g. get_agents_client().query_studio_agents
+        page_size: IDs per request
+        **parameters: Extra query parameters sent on every page (e.g. knowledge_base_id)
+    """
+    all_ids: list[str] = []
+    seen: set[str] = set()
+    offset = 0
+    while True:
+        limit = min(page_size, QUERY_RESULT_WINDOW - offset)
+        body = call_native(query_fn, parameters={**parameters, "limit": limit, "offset": offset})
+        page = body.get("resources") or []
+        new = [i for i in page if i not in seen]
+        if not new:
+            break
+        all_ids.extend(new)
+        seen.update(new)
+        offset += len(page)
+        total = (body.get("meta") or {}).get("pagination", {}).get("total")
+        if total is not None and offset >= total:
+            break
+        if total is None and len(page) < limit:
+            break
+        if offset >= QUERY_RESULT_WINDOW:
+            print(f"WARNING: Reached the API's {QUERY_RESULT_WINDOW:,}-result query window; "
+                  "listing may be incomplete.", file=sys.stderr)
+            break
+    return all_ids
+
+
 # QueriesSpansV1 rejects (or clamps) any limit above this.
 SPAN_QUERY_PAGE_SIZE = 500
+
+# Discovery's default when a filter doesn't specify a time bound.
+DEFAULT_SPAN_TIME_FILTER = "start_time:>='now-24h'"
+
+# Look-back window for invocation inspection, matching the span retention window.
+SPAN_WINDOW = "now-90d"
 
 # The tool_response span_type is the single canonical signal for "a tool call
 # completed": it carries the call's name, status, tool.result_is_error, and
@@ -79,6 +127,12 @@ SPAN_QUERY_PAGE_SIZE = 500
 # since "tool_response" also contains the substring "tool" (confirmed live:
 # every tool invocation emits exactly one "tool" span + one "tool_response" span).
 TOOL_RESPONSE_SPAN_TYPE = "tool_response"
+
+
+def trace_span_filter(trace_id: str) -> str:
+    """Build the span filter used to inspect an invocation's full trace."""
+    safe_id = trace_id.replace("'", "\\'")
+    return f"(trace_id:'{safe_id}'+start_time:>='{SPAN_WINDOW}')"
 
 
 def query_span_ids(filter_expr: str, max_results: int, sort: str = "start_time|desc") -> list[str]:
@@ -137,13 +191,10 @@ def _ensure_span_time_filter(filter_str: str) -> str:
     if re.search(r'\b(start_time|end_time)\s*:', filter_str, re.IGNORECASE):
         return filter_str
 
-    # Add default 24h time window (FQL syntax: field:operator'value')
-    default_time = "start_time:>='now-24h'"
-
     if filter_str.strip():
         # FQL uses + for AND
-        return f"({filter_str})+{default_time}"
-    return default_time
+        return f"({filter_str})+{DEFAULT_SPAN_TIME_FILTER}"
+    return DEFAULT_SPAN_TIME_FILTER
 
 
 def run_entity_search(
