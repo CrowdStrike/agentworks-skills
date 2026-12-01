@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ISO date, instead of comparing text and silently matching nothing
 - `analyze_agent.py`, `inspect_invocation.py`, `spans_get.py`, and the trace waterfall no longer crash on a span
   whose `attributes` is null
-- `probe_span_filters.py` now tests the filter syntax the scripts use, and says no change is needed when it works
-  instead of recommending a different syntax
+- `probe_span_filters.py` now tests the default span discovery filter and, with `--trace-id`, the invocation
+  inspector's 90-day trace filter; it says no change is needed when the relevant filter works
 - With `--trace-id`, `probe_span_filters.py` only recommends working time-bounded trace filters and no longer
   reports "No change is needed" when only a time-only filter works
 - Agent, knowledge-base, and file listings stop at the API's 10,000-result query window instead of failing on

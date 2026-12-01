@@ -29,10 +29,9 @@ import _bootstrap  # pylint: disable=wrong-import-position
 
 _bootstrap.ensure_deps(__file__)
 from auth import call_native, get_spans_client  # pylint: disable=wrong-import-position
-
-
-# The time bound every script adds to a span query.
-SCRIPT_TIME_FILTER = "start_time:>='now-24h'"
+from discovery_helpers import (  # pylint: disable=wrong-import-position
+    DEFAULT_SPAN_TIME_FILTER, SPAN_WINDOW, trace_span_filter,
+)
 
 
 def probe_filter(filter_expr: str) -> tuple[bool, int, str]:
@@ -71,8 +70,8 @@ def main() -> None:  # pylint: disable=too-many-statements  # refactor once cove
     # Group 1: Empty/minimal filters
     tests.append(("Empty filter (relies on API default)", ""))
 
-    # Group 2: The syntax the scripts send today (discovery_helpers._ensure_span_time_filter).
-    tests.append(("Scripts' syntax: quoted date math", SCRIPT_TIME_FILTER))
+    # Group 2: The default used by span discovery.
+    tests.append(("Span discovery default: quoted date math", DEFAULT_SPAN_TIME_FILTER))
 
     # Group 3: Unquoted date math expressions
     tests.append(("Date math: now-1h", "start_time:>=now-1h"))
@@ -106,13 +105,15 @@ def main() -> None:  # pylint: disable=too-many-statements  # refactor once cove
     tests.append(("Space after operator", "start_time:>= now-24h"))
 
     # Group 8: With trace_id (if provided)
-    script_filter = SCRIPT_TIME_FILTER
+    script_filter = DEFAULT_SPAN_TIME_FILTER
+    checked_filter = "The span discovery default"
     if args.trace_id:
-        script_filter = f"trace_id:'{args.trace_id}'+{SCRIPT_TIME_FILTER}"
-        tests.append(("Scripts' syntax: trace ID + date math", script_filter))
+        script_filter = trace_span_filter(args.trace_id)
+        checked_filter = "The invocation inspector's trace-ID filter"
+        tests.append(("Invocation inspector: trace ID + date math", script_filter))
         tests.append(("Trace ID only", f'trace_id:"{args.trace_id}"'))
-        tests.append(("Trace ID + date math", f'trace_id:"{args.trace_id}"+start_time:>=now-24h'))
-        tests.append(("Trace ID + RFC3339", f'trace_id:"{args.trace_id}"+start_time:>="{one_day_ago}"'))
+        tests.append(("Trace ID + date math", f'trace_id:"{args.trace_id}"+start_time:>={SPAN_WINDOW}'))
+        tests.append(("Trace ID + RFC3339", f'trace_id:"{args.trace_id}"+start_time:>="{ninety_days_ago}"'))
 
     # Run tests
     results = []
@@ -127,8 +128,8 @@ def main() -> None:  # pylint: disable=too-many-statements  # refactor once cove
             results.append((description, filter_expr, True, count))
         else:
             # Shorten error message
-            error_short = error[:100] + "..." if len(error) > 100 else error
-            print(f"  ❌ FAILED - {error_short}")
+            error = error[:100] + "..." if len(error) > 100 else error
+            print(f"  ❌ FAILED - {error}")
             results.append((description, filter_expr, False, 0))
 
         print()
@@ -175,16 +176,15 @@ def main() -> None:  # pylint: disable=too-many-statements  # refactor once cove
     )), None)
 
     if any(r[1] == script_filter for r in successful):
-        print(f"\nThe scripts already use a working syntax ({script_filter}). No change is needed.")
+        print(f"\n{checked_filter} works: {script_filter}. No change is needed.")
     elif best:
         print("\nUse this filter format:")
         print(f"  {best[1]}")
-        print("\nUpdate scripts to use this syntax instead of current format.")
+        print(f"\nTry this syntax in place of: {script_filter}")
+    elif args.trace_id:
+        print(f"\n{checked_filter} failed. No time-bounded trace-ID filter worked.")
     else:
-        if args.trace_id:
-            print("\nThe scripts' trace-ID filter failed. No time-bounded trace-ID filter worked.")
-        else:
-            print("\nSince no time filters work, use fallback strategy:")
+        print("\nSince no time filters work, use fallback strategy:")
         print("  1. If you have invocation IDs:")
         print("     Use: inspect_invocation.py --invocation-id <id>")
         print()

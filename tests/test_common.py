@@ -293,8 +293,9 @@ class TestFetchAllIds:
         assert dh.fetch_all_ids(query) == ids[:10000]
         warning = capsys.readouterr().err
         if count > 10000 or (count == 10000 and not report_total):
-            assert "10,000-result query window" in warning
-            assert "may be incomplete" in warning
+            assert warning.strip() == (
+                "WARNING: Reached the API's 10,000-result query window; listing may be incomplete."
+            )
         else:
             assert not warning
 

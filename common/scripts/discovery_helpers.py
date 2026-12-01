@@ -105,14 +105,19 @@ def fetch_all_ids(query_fn: Callable[..., dict], page_size: int = 100, **paramet
             break
         if offset >= QUERY_RESULT_WINDOW:
             print(f"WARNING: Reached the API's {QUERY_RESULT_WINDOW:,}-result query window; "
-                  "listing may be incomplete. Use server-side filters to narrow the query.",
-                  file=sys.stderr)
+                  "listing may be incomplete.", file=sys.stderr)
             break
     return all_ids
 
 
 # QueriesSpansV1 rejects (or clamps) any limit above this.
 SPAN_QUERY_PAGE_SIZE = 500
+
+# Discovery's default when a filter doesn't specify a time bound.
+DEFAULT_SPAN_TIME_FILTER = "start_time:>='now-24h'"
+
+# Look-back window for invocation inspection, matching the span retention window.
+SPAN_WINDOW = "now-90d"
 
 # The tool_response span_type is the single canonical signal for "a tool call
 # completed": it carries the call's name, status, tool.result_is_error, and
@@ -122,6 +127,12 @@ SPAN_QUERY_PAGE_SIZE = 500
 # since "tool_response" also contains the substring "tool" (confirmed live:
 # every tool invocation emits exactly one "tool" span + one "tool_response" span).
 TOOL_RESPONSE_SPAN_TYPE = "tool_response"
+
+
+def trace_span_filter(trace_id: str) -> str:
+    """Build the span filter used to inspect an invocation's full trace."""
+    safe_id = trace_id.replace("'", "\\'")
+    return f"(trace_id:'{safe_id}'+start_time:>='{SPAN_WINDOW}')"
 
 
 def query_span_ids(filter_expr: str, max_results: int, sort: str = "start_time|desc") -> list[str]:
@@ -180,13 +191,10 @@ def _ensure_span_time_filter(filter_str: str) -> str:
     if re.search(r'\b(start_time|end_time)\s*:', filter_str, re.IGNORECASE):
         return filter_str
 
-    # Add default 24h time window (FQL syntax: field:operator'value')
-    default_time = "start_time:>='now-24h'"
-
     if filter_str.strip():
         # FQL uses + for AND
-        return f"({filter_str})+{default_time}"
-    return default_time
+        return f"({filter_str})+{DEFAULT_SPAN_TIME_FILTER}"
+    return DEFAULT_SPAN_TIME_FILTER
 
 
 def run_entity_search(
