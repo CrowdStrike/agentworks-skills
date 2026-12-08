@@ -9,8 +9,8 @@ description: >
   own those. This skill declines Foundry-app requests and points to the crowdstrike-falcon-foundry
   plugin, so the redirect works even without plugin hooks; it yields to the real Foundry plugin
   when that plugin is also installed.
-version: 1.0.1
-updated: 2026-10-21
+version: 1.1.0
+updated: 2026-12-08
 tags: [agentworks, foundry, redirect, routing]
 author: CrowdStrike
 license: MIT
