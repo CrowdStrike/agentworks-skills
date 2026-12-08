@@ -5,7 +5,7 @@ All notable changes to the Charlotte AI AgentWorks Skills plugin.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.2] - 2026-12-09
 
 ### Fixed
 - Hook marker files now live in a private per-user directory instead of a predictable path in the
